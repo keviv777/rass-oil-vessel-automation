@@ -1,0 +1,259 @@
+{
+  "name": "Task3 - Price Alert",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "quotation-checker",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "02775e86-f881-4713-8c10-7e55337d95b9",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -896,
+        176
+      ],
+      "webhookId": "quotation-checker-001"
+    },
+    {
+      "parameters": {
+        "url": "=https://commodity-price-api.omkar.cloud/commodity-price?name={{ $json.body.material.toLowerCase().replace(' ', '+') }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "API-Key",
+              "value": "YOUR_COMMODITY_API_KEY"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "5cb88f17-c165-4496-b076-216669b25cb3",
+      "name": "Get Benchmark Price",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -672,
+        176
+      ],
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const webhookData = $('Webhook').first().json.body;\n\nconst quotedPrice = parseFloat(webhookData.quoted_price);\n\nconst benchmarks = {\n  'steel': 300,\n  'carbon steel': 280,\n  'stainless steel': 450,\n  'iron': 250\n};\n\nconst materialKey = (webhookData.material || '').toLowerCase().trim();\nconst benchmarkPrice = benchmarks[materialKey] || 300;\n\nconst deviation = ((quotedPrice - benchmarkPrice) / benchmarkPrice) * 100;\nconst isOverpriced = deviation > 15;\n\nreturn [{\n  json: {\n    part_name: webhookData.part_name || 'Unknown Part',\n    supplier_name: webhookData.supplier_name,\n    material: webhookData.material,\n    quoted_price: quotedPrice,\n    benchmark_price: benchmarkPrice,\n    deviation_percent: parseFloat(deviation.toFixed(2)),\n    is_overpriced: isOverpriced,\n    alert_message: isOverpriced\n      ? `PRICE ALERT: ${webhookData.supplier_name} quoted $${quotedPrice} vs benchmark $${benchmarkPrice} — ${deviation.toFixed(1)}% above market!`\n      : `OK: ${deviation.toFixed(1)}% deviation — within range`\n  }\n}];"
+      },
+      "id": "eb267cb3-f207-4c2a-938d-df320c3c6887",
+      "name": "Calculate Deviation",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -464,
+        176
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-003",
+              "leftValue": "={{ $json.is_overpriced }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "f05cd977-32cf-43fe-b10e-842c2430df3a",
+      "name": "Is Over 15%?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        -240,
+        176
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "ADMIN_EMAIL@yourdomain.com",
+        "subject": "=⚠️ High Price Alert: {{ $json.supplier_name }} — {{ $json.deviation_percent }}% above benchmark",
+        "emailType": "text",
+        "message": "=Dear Rass Oil & Energy Team,\n\nA HIGH PRICE ALERT has been triggered:\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━\nPart Name     : {{ $json.part_name }}\nMaterial      : {{ $json.material }}\nSupplier      : {{ $json.supplier_name }}\nQuoted Price  : ${{ $json.quoted_price }}\nBenchmark     : ${{ $json.benchmark_price }}\nDeviation     : {{ $json.deviation_percent }}%\nStatus        : OVERPRICED (>15% threshold)\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\nPlease review this quotation before approval.\n\nThis is an automated alert from Rass Oil Automation System.",
+        "options": {}
+      },
+      "id": "6e18a1f2-1749-426f-abcb-069938e7a19f",
+      "name": "Send Gmail Alert",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        -16,
+        0
+      ],
+      "webhookId": "6cefcdab-94c2-4eb4-b7e7-a084595f8029",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "flAEoOarC87J2Oib",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.twilio.com/2010-04-01/Accounts/YOUR_TWILIO_SID/Messages.json",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "From",
+              "value": "whatsapp:+14155238886"
+            },
+            {
+              "name": "To",
+              "value": "whatsapp:+971XXXXXXXXX"
+            },
+            {
+              "name": "Body",
+              "value": "={{ $json.alert_message }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a881c153-b7e7-4b11-9b18-0d6e4593c9de",
+      "name": "Send WhatsApp Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -16,
+        320
+      ],
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true, deviation: $('Calculate Deviation').first().json.deviation_percent, is_overpriced: $('Calculate Deviation').first().json.is_overpriced, message: $('Calculate Deviation').first().json.alert_message }) }}",
+        "options": {}
+      },
+      "id": "e466d2fd-ff50-4987-94f1-88319d039098",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        432,
+        176
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Get Benchmark Price",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Benchmark Price": {
+      "main": [
+        [
+          {
+            "node": "Calculate Deviation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculate Deviation": {
+      "main": [
+        [
+          {
+            "node": "Is Over 15%?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Over 15%?": {
+      "main": [
+        [
+          {
+            "node": "Send Gmail Alert",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Send WhatsApp Alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Gmail Alert": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send WhatsApp Alert": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "74ae3bc0-024f-4761-a7b3-d437382edfbe",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "a2996ec9b7dfd4f698d10f87e69f086ff9e2698e7e806f1c08fc06dd97377def"
+  },
+  "id": "LG36QQm60yl0FOVG",
+  "tags": []
+}

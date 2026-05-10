@@ -1,0 +1,384 @@
+{
+  "name": "Task2 - Supplier Matcher",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes"
+            }
+          ]
+        }
+      },
+      "id": "dbafbc6f-f6a7-41c6-9048-b57aa8ae6109",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -1536,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "url": "YOUR_SUPABASE_URL/rest/v1/vessel_parts",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "status",
+              "value": "eq.pending"
+            },
+            {
+              "name": "order",
+              "value": "created_at.desc"
+            },
+            {
+              "name": "limit",
+              "value": "10"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "YOUR_SUPABASE_ANON_KEY"
+            },
+            {
+              "name": "Authorization",
+              "value": "Bearer YOUR_SUPABASE_ANON_KEY"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "93b3c18e-414d-4552-9eed-e9578b893871",
+      "name": "Fetch Pending Parts",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -1328,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "507fba72-f262-4cda-b722-b16fb876dd8c",
+      "name": "Split Into Parts",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        -880,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEET_ID/edit#gid=0"
+        },
+        "options": {}
+      },
+      "id": "7bdcf815-0b3c-499d-bdf1-4da02fb91087",
+      "name": "Get All Suppliers",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        -656,
+        80
+      ],
+      "credentials": {
+        "googleApi": {
+          "id": "xWTIkcI6ybQEPBWQ",
+          "name": "Google Sheets account 4"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const vesselPart = $('If').first().json;\nconst allSuppliers = $input.all().map(s => s.json);\n\nconst partMaterial = (vesselPart.material || '').toLowerCase().trim();\nconst partPressure = (vesselPart.pressure || '').toLowerCase().trim();\n\nconst matched = allSuppliers.filter(s => {\n  const sMaterial = (s.material || '').toLowerCase().trim();\n  const sPressure = (s.pressure_rating || '').toLowerCase().trim();\n  const materialMatch = sMaterial.includes(partMaterial) || partMaterial.includes(sMaterial);\n  const pressureMatch = sPressure.includes(partPressure) || partPressure.includes(sPressure);\n  return materialMatch && pressureMatch;\n});\n\nif (matched.length === 0) {\n  return [{ json: { skipped: true, reason: 'No matching suppliers', vessel_part_id: vesselPart.id } }];\n}\n\nconst sorted = matched\n  .sort((a, b) => parseFloat(a.unit_price) - parseFloat(b.unit_price))\n  .slice(0, 3);\n\nreturn sorted.map((s, i) => ({\n  json: {\n    vessel_part_id: vesselPart.id,\n    supplier_name: s.supplier_name,\n    location: s.location,\n    unit_price: parseFloat(s.unit_price),\n    contact: s.contact || '',\n    rank: i + 1,\n    skipped: false\n  }\n}));"
+      },
+      "id": "b1c2e5e3-5f83-4ed1-9e7e-70ae2a118ca6",
+      "name": "Filter & Rank Suppliers",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -448,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-002",
+              "leftValue": "={{ $json.skipped }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "false"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a46a478e-c0be-4f3c-89e4-af243fb6f9b4",
+      "name": "Has Matches?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        -224,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "YOUR_SUPABASE_URL/rest/v1/sourcing_results",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "YOUR_SUPABASE_ANON_KEY"
+            },
+            {
+              "name": "Authorization",
+              "value": "Bearer YOUR_SUPABASE_ANON_KEY"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Prefer",
+              "value": "return=minimal"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"vessel_part_id\": \"{{ $json.vessel_part_id }}\",\n  \"supplier_name\": \"={{ $json.supplier_name }}\",\n  \"location\": \"={{ $json.location }}\",\n  \"unit_price\": {{ $json.unit_price }},\n  \"rank\": {{ $json.rank }}\n}",
+        "options": {}
+      },
+      "id": "ab56ecbb-81a3-4673-a692-869afeb0513c",
+      "name": "Save to sourcing_results",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "=YOUR_SUPABASE_URL/rest/v1/vessel_parts?id=eq.{{ $('If').first().json.id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "YOUR_SUPABASE_ANON_KEY"
+            },
+            {
+              "name": "Authorization",
+              "value": "Bearer YOUR_SUPABASE_ANON_KEY"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Prefer",
+              "value": "return=minimal"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"status\": \"sourced\"}",
+        "options": {}
+      },
+      "id": "1ed498eb-e2e5-4e5c-bcea-686522870769",
+      "name": "Mark Part as Sourced",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        224,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "cad00bc5-7546-40b8-8d2a-4d0a4daae0b1",
+              "leftValue": "={{ $input.all().length }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        -1120,
+        160
+      ],
+      "id": "e7a182f9-5817-4727-a31c-942545d40e8b",
+      "name": "If"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Fetch Pending Parts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Pending Parts": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Into Parts": {
+      "main": [
+        [
+          {
+            "node": "Get All Suppliers",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Get All Suppliers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get All Suppliers": {
+      "main": [
+        [
+          {
+            "node": "Filter & Rank Suppliers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter & Rank Suppliers": {
+      "main": [
+        [
+          {
+            "node": "Has Matches?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Matches?": {
+      "main": [
+        [
+          {
+            "node": "Save to sourcing_results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save to sourcing_results": {
+      "main": [
+        [
+          {
+            "node": "Mark Part as Sourced",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Split Into Parts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "c95ad766-e024-4bd6-877c-751238ed8574",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "a2996ec9b7dfd4f698d10f87e69f086ff9e2698e7e806f1c08fc06dd97377def"
+  },
+  "id": "VrgZdUBO2yxngWOB",
+  "tags": []
+}

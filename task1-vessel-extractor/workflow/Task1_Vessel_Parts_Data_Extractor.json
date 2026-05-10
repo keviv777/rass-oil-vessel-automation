@@ -1,0 +1,280 @@
+{
+  "name": "Task 1 — Vessel Parts Data Extractor",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "vessel-extractor",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "22432a56-c9c9-4666-963b-96d753478948",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -960,
+        128
+      ],
+      "webhookId": "48edab71-710e-474a-9ab3-1f4fba8a8ff1"
+    },
+    {
+      "parameters": {
+        "jsCode": "const rawText = $input.first().json.candidates[0].content.parts[0].text;\n\n// Clean any accidental markdown fences\nconst cleaned = rawText.replace(/```json|```/g, '').trim();\n\nlet parsed;\ntry {\n  parsed = JSON.parse(cleaned);\n} catch (e) {\n  return [{\n    json: {\n      status: 'failed',\n      error: 'AI returned invalid JSON: ' + e.message,\n      raw_ai_response: rawText,\n      file_name: $('Webhook').first().json.body.file_name || 'unknown'\n    }\n  }];\n}\n\n// Check if at least one field was extracted\nconst hasData = parsed.pcd || parsed.holes || parsed.material || parsed.pressure;\n\nif (!hasData) {\n  return [{\n    json: {\n      status: 'failed',\n      error: 'No technical fields found in document',\n      raw_ai_response: rawText,\n      file_name: $('Webhook').first().json.body.file_name || 'unknown'\n    }\n  }];\n}\n\nreturn [{\n  json: {\n    status: 'success',\n    file_name: $('Webhook').first().json.body.file_name || 'unknown',\n    pcd: parsed.pcd || null,\n    holes: parsed.holes || null,\n    material: parsed.material || null,\n    pressure: parsed.pressure || null,\n    raw_ai_response: rawText\n  }\n}];"
+      },
+      "id": "f975f09c-d558-4805-b9ef-f099ea1203f6",
+      "name": "Parse & Validate JSON",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -480,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "condition-status",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "success",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "ec474567-83e9-4350-9026-be1737b7b3df",
+      "name": "Success or Failed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        -240,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "YOUR_SUPABASE_URL/rest/v1/vessel_parts",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "YOUR_SUPABASE_ANON_KEY"
+            },
+            {
+              "name": "Authorization",
+              "value": "Bearer YOUR_SUPABASE_ANON_KEY"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"file_name\": \"={{ $json.file_name }}\",\n  \"pcd\": \"={{ $json.pcd }}\",\n  \"holes\": \"={{ $json.holes }}\",\n  \"material\": \"={{ $json.material }}\",\n  \"pressure\": \"={{ $json.pressure }}\",\n  \"status\": \"={{ $json.status }}\"\n}",
+        "options": {}
+      },
+      "id": "7ea571fc-5e3a-4272-afe6-f66a8a119226",
+      "name": "Save to Supabase (Success)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "YOUR_SUPABASE_URL/rest/v1/vessel_parts",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "YOUR_SUPABASE_ANON_KEY"
+            },
+            {
+              "name": "Authorization",
+              "value": "Bearer YOUR_SUPABASE_ANON_KEY"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"file_name\": \"={{ $json.file_name }}\",\n  \"raw_ai_response\": \"={{ $json.raw_ai_response }}\",\n  \"status\": \"failed\"\n}",
+        "options": {}
+      },
+      "id": "4fa09a12-47d3-4378-984b-872e23d7829c",
+      "name": "Log to Supabase (Failed)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        0,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true, message: 'Data extracted and saved', data: { pcd: $('Parse & Validate JSON').first().json.pcd, holes: $('Parse & Validate JSON').first().json.holes, material: $('Parse & Validate JSON').first().json.material, pressure: $('Parse & Validate JSON').first().json.pressure } }) }}",
+        "options": {}
+      },
+      "id": "87db1ed8-9836-47b9-a1eb-ec98b3e2d7a4",
+      "name": "Respond Success",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: false, message: 'Extraction failed', error: $('Parse & Validate JSON').first().json.error }) }}",
+        "options": {}
+      },
+      "id": "97d4467c-1c0c-40d2-91f0-29575e2f073f",
+      "name": "Respond Failed",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        240,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=YOUR_GEMINI_API_KEY",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"contents\": [{\n    \"parts\": [\n      {\"text\": \"Extract PCD, Holes, Material, Pressure from this vessel parts document. Return ONLY JSON: {\\\"pcd\\\": \\\"value\\\", \\\"holes\\\": \\\"value\\\", \\\"material\\\": \\\"value\\\", \\\"pressure\\\": \\\"value\\\"}\"},\n      {\"file_data\": {\"mime_type\": \"application/pdf\", \"file_uri\": \"{{ $json.body.file_uri }}\"}}\n    ]\n  }]\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        -752,
+        128
+      ],
+      "id": "0f41abb3-0382-4fd1-9f83-40a026d990c9",
+      "name": "HTTP Request"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse & Validate JSON": {
+      "main": [
+        [
+          {
+            "node": "Success or Failed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Success or Failed?": {
+      "main": [
+        [
+          {
+            "node": "Save to Supabase (Success)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log to Supabase (Failed)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save to Supabase (Success)": {
+      "main": [
+        [
+          {
+            "node": "Respond Success",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log to Supabase (Failed)": {
+      "main": [
+        [
+          {
+            "node": "Respond Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Parse & Validate JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "7fef0e55-1143-4c59-8d4f-cd0313a60623",
+  "meta": {
+    "instanceId": "a2996ec9b7dfd4f698d10f87e69f086ff9e2698e7e806f1c08fc06dd97377def"
+  },
+  "id": "T91gM21aEUlKAm29",
+  "tags": []
+}
